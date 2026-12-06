@@ -1,7 +1,8 @@
 // Database access for quizzes. Always prepared statements, never string concatenation.
 import { env } from 'cloudflare:workers';
 import { CODE_ALPHABET, CODE_LENGTH } from '#lib/quizCode.js';
-import type { CreatedQuiz, Quiz, QuizInput, Visibility } from '#lib/types.js';
+import type { CatalogueQuery } from '#lib/schema.js';
+import type { CreatedQuiz, Quiz, QuizInput, QuizSummary, Visibility } from '#lib/types.js';
 import { SystemFault } from './errors';
 
 /** The D1 binding `DB` (from wrangler.jsonc; emulated locally by `vite dev`). */
@@ -196,4 +197,78 @@ export async function popularTags(db: D1Database, limit = 50): Promise<{ tag: st
 export async function countStart(db: D1Database, id: string): Promise<boolean> {
 	const { meta } = await db.prepare('UPDATE quizzes SET start_count = start_count + 1 WHERE id = ?').bind(id).run();
 	return meta.changes > 0;
+}
+
+export const CATALOGUE_PAGE_SIZE = 12;
+
+const LENGTH_FILTERS = {
+	short: 'q.question_count <= 10',
+	medium: 'q.question_count BETWEEN 11 AND 25',
+	long: 'q.question_count > 25'
+} as const;
+
+const SORTS = {
+	newest: 'q.created_at DESC, q.id',
+	popular: 'q.start_count DESC, q.created_at DESC, q.id',
+	questions: 'q.question_count ASC, q.title COLLATE NOCASE, q.id',
+	title: 'q.title COLLATE NOCASE ASC, q.id'
+} as const;
+
+/** `50%_off` → `50\%\_off`, so user text is matched literally by LIKE … ESCAPE '\'. */
+const likePattern = (text: string) => `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+
+/**
+ * Public quizzes for the catalogue (F6). Text matches the title or any tag; a quiz must have *all*
+ * selected tags. The SQL is assembled only from the fixed fragments above; every value is a bound parameter.
+ */
+export async function listQuizzes(
+	db: D1Database,
+	query: CatalogueQuery
+): Promise<{ quizzes: QuizSummary[]; total: number; page: number; pageCount: number }> {
+	const where = [`q.visibility = 'public'`];
+	const params: (string | number)[] = [];
+
+	if (query.q) {
+		where.push(
+			`(q.title LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM quiz_tags s WHERE s.quiz_id = q.id AND s.tag LIKE ? ESCAPE '\\'))`
+		);
+		const pattern = likePattern(query.q.toLowerCase());
+		params.push(pattern, pattern);
+	}
+	if (query.tags.length) {
+		where.push(
+			`(SELECT COUNT(*) FROM quiz_tags s WHERE s.quiz_id = q.id AND s.tag IN (${query.tags.map(() => '?').join(', ')})) = ?`
+		);
+		params.push(...query.tags, query.tags.length);
+	}
+	if (query.length) where.push(LENGTH_FILTERS[query.length]);
+
+	const whereSql = where.join(' AND ');
+	const countRow = await db
+		.prepare(`SELECT COUNT(*) AS total FROM quizzes q WHERE ${whereSql}`)
+		.bind(...params)
+		.first<{ total: number }>();
+	const total = countRow?.total ?? 0;
+	const pageCount = Math.max(1, Math.ceil(total / CATALOGUE_PAGE_SIZE));
+	const page = Math.min(query.page, pageCount);
+
+	const { results } = await db
+		.prepare(
+			`SELECT q.id, q.title, q.description, q.visibility, q.question_count, q.start_count,
+			        q.forked_from, q.created_at, q.updated_at,
+			        (SELECT json_group_array(tag)
+			         FROM (SELECT tag FROM quiz_tags WHERE quiz_id = q.id ORDER BY tag)) AS tags
+			 FROM quizzes q
+			 WHERE ${whereSql}
+			 ORDER BY ${SORTS[query.sort]}
+			 LIMIT ? OFFSET ?`
+		)
+		.bind(...params, CATALOGUE_PAGE_SIZE, (page - 1) * CATALOGUE_PAGE_SIZE)
+		.all<Omit<QuizRow, 'questions' | 'edit_token_hash'>>();
+
+	const quizzes = results.map((row) => {
+		const { questions: _q, ...summary } = toQuiz({ ...row, questions: '[]', edit_token_hash: '' });
+		return summary;
+	});
+	return { quizzes, total, page, pageCount };
 }

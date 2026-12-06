@@ -56,3 +56,26 @@ export const sharedQuizzes = list<SharedQuiz>('quizlab:shared');
 
 /** Own quizzes the user removed from the home screen row; they stay in "My quizzes". */
 export const hiddenFromHome = list<{ id: string }>('quizlab:hidden-from-home');
+
+/** A remembered on/off setting. */
+function flag(key: string) {
+	return {
+		get(): boolean {
+			try {
+				return localStorage.getItem(key) === '1';
+			} catch {
+				return false;
+			}
+		},
+		set(value: boolean): void {
+			try {
+				localStorage.setItem(key, value ? '1' : '0');
+			} catch {
+				// Storage unavailable: the setting just isn't remembered.
+			}
+		}
+	};
+}
+
+/** Catalogue: hide quizzes the user has already taken. */
+export const hideTakenInCatalogue = flag('quizlab:hide-taken');
