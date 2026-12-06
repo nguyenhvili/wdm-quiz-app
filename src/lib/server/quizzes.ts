@@ -191,3 +191,9 @@ export async function popularTags(db: D1Database, limit = 50): Promise<{ tag: st
 		.all<{ tag: string; count: number }>();
 	return results;
 }
+
+/** Anonymous popularity counter: +1 each time someone starts the whole quiz. Returns false if there's no such quiz. */
+export async function countStart(db: D1Database, id: string): Promise<boolean> {
+	const { meta } = await db.prepare('UPDATE quizzes SET start_count = start_count + 1 WHERE id = ?').bind(id).run();
+	return meta.changes > 0;
+}
