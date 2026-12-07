@@ -29,6 +29,7 @@
 	--ql-surface: #f1f5f9;
 	--ql-danger: #b91c1c;
 	--ql-on-danger: #ffffff;
+	--ql-success: #15803d; /* 5.0:1 on white, 4.6:1 on --ql-surface */
 	--ql-selected-bg: #fef3c7;
 }
 
@@ -47,6 +48,7 @@
 		--ql-focus: var(--ql-gold);
 		--ql-surface: #1c212c;
 		--ql-danger: #fca5a5;
+		--ql-success: #86efac;
 		--ql-on-danger: var(--ql-ink);
 		--ql-selected-bg: #3a2f0b;
 	}
@@ -66,6 +68,7 @@
 	--ql-focus: var(--ql-gold);
 	--ql-surface: #1c212c;
 	--ql-danger: #fca5a5;
+	--ql-success: #86efac;
 	--ql-on-danger: var(--ql-ink);
 	--ql-selected-bg: #3a2f0b;
 }

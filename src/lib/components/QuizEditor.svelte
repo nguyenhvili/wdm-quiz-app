@@ -1,5 +1,5 @@
 <!--
-	Quiz editor used by /new and /q/[id]/edit. Sub-screens (tags, question, question type, links)
+	Quiz editor used by /new and /q/[id]/edit. Sub-screens (tags, question, question type, share)
 	are shallow-routed states of the same page, so the browser back button returns to the previous screen
 	and nothing is lost before the quiz is saved.
 -->
@@ -11,7 +11,7 @@
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import SystemErrorDialog from './SystemErrorDialog.svelte';
 	import QuestionForm from './QuestionForm.svelte';
-	import QuizLinks from './QuizLinks.svelte';
+	import ShareQuiz from './ShareQuiz.svelte';
 	import TagPicker from './TagPicker.svelte';
 	import {
 		changeType,
@@ -58,12 +58,21 @@
 	let confirmDeleteQuestion = $state(false);
 	let confirmDeleteQuiz = $state(false);
 
+	// The optional description stays folded until asked for (or when the quiz already has one).
+	let descriptionOpen = $state(false);
+	const showDescription = $derived(descriptionOpen || quiz.description.trim() !== '');
+	async function revealDescription() {
+		descriptionOpen = true;
+		await tick();
+		document.getElementById('quiz-description')?.focus();
+	}
+
 	// ---- Sub-screens -------------------------------------------------------------------------
 
 	const requested = $derived(page.state.editorView);
 	const view = $derived.by(() => {
 		if ((requested === 'question' || requested === 'type') && !draft) return 'main';
-		if (requested === 'links' && !existing) return 'main';
+		if (requested === 'share' && !existing) return 'main';
 		return requested ?? 'main';
 	});
 
@@ -72,7 +81,7 @@
 		tags: 'Select tags',
 		question: 'New question',
 		type: 'Change question type',
-		links: 'Quiz links'
+		share: 'Share quiz'
 	});
 	const heading = $derived(view === 'question' && draftIndex !== null ? 'Edit question' : headings[view]);
 
@@ -200,12 +209,12 @@
 				status = 'Changes saved.';
 				return;
 			}
-			// New quiz: continue on its edit page and show the links.
+			// New quiz: continue on its edit page and show how to share it.
 			const created = res.data;
 			myQuizzes.save({ id: created.id, title: quiz.title.trim(), editToken: created.editToken });
 			const editUrl = `/q/${created.id}/edit?key=${encodeURIComponent(created.editToken)}`;
 			await goto(editUrl, { replace: true });
-			await goto(editUrl, { shallow: true, state: { editorView: 'links' } });
+			await goto(editUrl, { shallow: true, state: { editorView: 'share' } });
 		} finally {
 			saving = false;
 		}
@@ -250,7 +259,7 @@
 	{/if}
 	<h1 tabindex="-1" bind:this={headingEl}>{heading}</h1>
 	{#if view === 'main' && existing}
-		<button type="button" class="link-button" onclick={() => open('links')}>Links</button>
+		<button type="button" class="outline share-button" onclick={() => open('share')}>Share</button>
 	{:else if view === 'question' && draftIndex !== null}
 		<button type="button" class="link-button" onclick={() => (confirmDeleteQuestion = true)}>Delete</button>
 	{/if}
@@ -287,8 +296,8 @@
 	</fieldset>
 	<p class="muted">Current type: {TYPE_LABELS[draft.type]}</p>
 	<button type="button" class="full-width" onclick={applyType}>Done</button>
-{:else if view === 'links' && existing}
-	<QuizLinks id={existing.id} title={quiz.title} editToken={existing.editToken} />
+{:else if view === 'share' && existing}
+	<ShareQuiz id={existing.id} title={quiz.title} editToken={existing.editToken} />
 {:else}
 	<form onsubmit={save} novalidate>
 		{#if existing}
@@ -307,40 +316,23 @@
 			/>
 		</label>
 
-		<label>
-			Description (optional)
-			<textarea
-				bind:value={quiz.description}
-				rows="3"
-				maxlength={LIMITS.description}
-				placeholder="What is this quiz about?"
-			></textarea>
-		</label>
-
-		<section class="field" aria-labelledby="tags-heading">
-			<h2 id="tags-heading" class="field-heading">Tags</h2>
-			{#if quiz.tags.length}
-				<ul class="chip-list">
-					{#each quiz.tags as tag (tag)}<li class="chip chip-selected">{tag}</li>{/each}
-				</ul>
-			{/if}
-			<button type="button" class="outline" onclick={() => open('tags')}>
-				{quiz.tags.length ? 'Change tags' : '+ Add tags'}
+		<!-- Only the essentials are always visible: title and questions. The rest is optional and folded. -->
+		{#if showDescription}
+			<label>
+				Description <span class="muted">(optional)</span>
+				<textarea
+					id="quiz-description"
+					bind:value={quiz.description}
+					rows="3"
+					maxlength={LIMITS.description}
+					placeholder="What is this quiz about?"
+				></textarea>
+			</label>
+		{:else}
+			<button type="button" class="link-button add-description" onclick={revealDescription}>
+				+ Add a description <span class="muted">(optional)</span>
 			</button>
-			<small class="muted">Pick one or more so people can find your quiz.</small>
-		</section>
-
-		<fieldset>
-			<legend>Who can find this quiz?</legend>
-			<label>
-				<input type="radio" name="visibility" value="unlisted" bind:group={quiz.visibility} />
-				Unlisted – only people with the link or code
-			</label>
-			<label>
-				<input type="radio" name="visibility" value="public" bind:group={quiz.visibility} />
-				Public – also listed in the catalogue and search
-			</label>
-		</fieldset>
+		{/if}
 
 		<section class="field" aria-labelledby="questions-heading">
 			<div class="section-head">
@@ -393,6 +385,46 @@
 			{/if}
 		</section>
 
+		<fieldset class="visibility">
+			<legend>Who can find this quiz?</legend>
+			<ul class="choice-list">
+				<li>
+					<label class="choice" class:selected={quiz.visibility === 'unlisted'}>
+						<input type="radio" name="visibility" value="unlisted" bind:group={quiz.visibility} />
+						<span>
+							Only people I share it with
+							<small class="choice-hint">Anyone with the link or quiz code can take it.</small>
+						</span>
+					</label>
+				</li>
+				<li>
+					<label class="choice" class:selected={quiz.visibility === 'public'}>
+						<input type="radio" name="visibility" value="public" bind:group={quiz.visibility} />
+						<span>
+							Everyone
+							<small class="choice-hint">Also listed in the public catalogue and search.</small>
+						</span>
+					</label>
+				</li>
+			</ul>
+		</fieldset>
+
+		<!-- Tags only help people find a quiz in the catalogue, so they're asked for only when it's public. -->
+		{#if quiz.visibility === 'public'}
+			<section class="field" aria-labelledby="tags-heading">
+				<h2 id="tags-heading" class="field-heading">Tags <span class="muted">(optional)</span></h2>
+				{#if quiz.tags.length}
+					<ul class="chip-list">
+						{#each quiz.tags as tag (tag)}<li class="chip chip-selected">{tag}</li>{/each}
+					</ul>
+				{/if}
+				<button type="button" class="outline" onclick={() => open('tags')}>
+					{quiz.tags.length ? 'Change tags' : '+ Add tags'}
+				</button>
+				<small class="muted">Help people find your quiz in the catalogue.</small>
+			</section>
+		{/if}
+
 		{#if errors.length}
 			<div class="error-summary" role="alert" tabindex="-1" bind:this={errorBox}>
 				<p>Before saving, fix:</p>
@@ -439,10 +471,27 @@
 <SystemErrorDialog bind:error={systemError} action={systemAction} />
 
 <style>
-	.type-hint {
+	.type-hint,
+	.choice-hint {
 		display: block;
 		font-weight: 400;
 		color: var(--pico-muted-color);
+	}
+
+	.add-description {
+		display: block;
+		margin-bottom: 1.5rem;
+	}
+
+	.share-button {
+		width: auto;
+		margin: 0 0 0 auto;
+		padding: 0.4rem 1rem;
+	}
+
+	.visibility legend {
+		font-weight: 600;
+		margin-bottom: 0.5rem;
 	}
 
 	.view-header {

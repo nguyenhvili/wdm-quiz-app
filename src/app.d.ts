@@ -13,7 +13,7 @@ declare global {
 		// interface PageData {}
 		interface PageState {
 			/** Sub-screen of the quiz editor, kept in history so the back button works. */
-			editorView?: 'tags' | 'question' | 'type' | 'links';
+			editorView?: 'tags' | 'question' | 'type' | 'share';
 		}
 		// interface Platform {} – not used: bindings come from `import { env } from 'cloudflare:workers'`
 	}

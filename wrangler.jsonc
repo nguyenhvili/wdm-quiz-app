@@ -18,6 +18,16 @@
 			"migrations_dir": "migrations"
 		}
 	],
+	"previews": {
+		"d1_databases": [
+			{
+				"binding": "DB",
+				"database_name": "wdm-database",
+				"database_id": "7a41c89f-52a0-4c09-9f34-9e71cedbc74c",
+				"migrations_dir": "migrations"
+			}
+		]
+	},
 	"observability": {
 		"logs": {
 	    	"enabled": false,

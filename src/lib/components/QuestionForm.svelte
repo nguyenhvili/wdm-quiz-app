@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { LIMITS } from '#lib/limits.js';
 	import {
 		newItem,
@@ -80,6 +80,24 @@
 	});
 
 	const hasIncorrectExplanation = $derived(draft.type !== 'single' && draft.type !== 'multiple');
+	const incorrectLabel = $derived(
+		draft.type === 'truefalse' ? 'Why is the other answer wrong?' : 'Explain a common mistake'
+	);
+	const hasCorrect = $derived(draft.options.some((o) => o.correct));
+
+	// Optional "why is it wrong" boxes stay folded until asked for; ones that already have text start open.
+	// Keys: option ids, and `incorrect` for the shared explanation of the other question types.
+	let openWhy = $state<Record<string, boolean>>(
+		untrack(() => ({
+			incorrect: !!draft.incorrectExplanation.trim(),
+			...Object.fromEntries(draft.options.map((o) => [o.id, !!o.explanation.trim()]))
+		}))
+	);
+
+	function reveal(key: string, focusId: string) {
+		openWhy[key] = true;
+		focusLater(focusId);
+	}
 </script>
 
 <div class="type-row">
@@ -224,22 +242,22 @@
 					onclick={() => draft.options.splice(i, 1)}>×</button
 				>
 			</div>
-			{#if !option.correct}
+			<!-- "Why is it wrong?" only makes sense once the correct answer is marked, and stays folded until asked for. -->
+			{#if !option.correct && hasCorrect}
 				<div class="why">
-					{#if !option.noExplanation}
-						<label for="why-{option.id}">Why is answer {i + 1} wrong?</label>
-						<textarea
-							id="why-{option.id}"
-							bind:value={option.explanation}
-							rows="2"
-							maxlength={LIMITS.explanation}
-							aria-invalid={validated && !option.explanation.trim() ? true : undefined}
+					{#if openWhy[option.id]}
+						<label for="why-{option.id}">Why is answer {i + 1} wrong? <span class="muted">(optional)</span></label>
+						<textarea id="why-{option.id}" bind:value={option.explanation} rows="2" maxlength={LIMITS.explanation}
 						></textarea>
+					{:else}
+						<button
+							type="button"
+							class="link-button add-why"
+							onclick={() => reveal(option.id, `why-${option.id}`)}
+						>
+							+ Why is this wrong?<span class="visually-hidden"> (answer {i + 1})</span>
+						</button>
 					{/if}
-					<label class="no-explanation">
-						<input type="checkbox" bind:checked={option.noExplanation} />
-						No explanation for this answer<span class="visually-hidden"> ({i + 1})</span>
-					</label>
 				</div>
 			{/if}
 		{/each}
@@ -249,50 +267,35 @@
 	</fieldset>
 {/if}
 
-<fieldset class="explanation">
-	<legend>Explanation</legend>
-	{#if !draft.noExplanation}
-		<label for="explanation" class="visually-hidden">Explanation of the correct answer</label>
-		<textarea
-			id="explanation"
-			bind:value={draft.explanation}
-			rows="3"
-			maxlength={LIMITS.explanation}
-			aria-describedby="explanation-hint"
-			aria-invalid={errors.length && !draft.explanation.trim() ? true : undefined}
-			placeholder={draft.type === 'multiple' ? 'Why are these the right answers?' : 'Why is this the right answer?'}
-		></textarea>
-		<small id="explanation-hint" class="hint">People see it after answering – it's how they learn from mistakes.</small>
-	{/if}
-	<label class="no-explanation">
-		<input type="checkbox" bind:checked={draft.noExplanation} />
-		No explanation for this question
-	</label>
-</fieldset>
+<div class="explanation">
+	<label for="explanation">Explanation <span class="muted">(optional)</span></label>
+	<textarea
+		id="explanation"
+		bind:value={draft.explanation}
+		rows="3"
+		maxlength={LIMITS.explanation}
+		aria-describedby="explanation-hint"
+		placeholder={draft.type === 'multiple' ? 'Why are these the right answers?' : 'Why is this the right answer?'}
+	></textarea>
+	<small id="explanation-hint" class="hint">People see it after answering – it's how they learn from mistakes.</small>
+</div>
 
-{#if draft.type === 'truefalse'}
-	<fieldset class="explanation">
-		<legend>Why is the other answer wrong?</legend>
-		{#if !draft.noIncorrectExplanation}
-			<label for="tf-why" class="visually-hidden">Why the other answer is wrong</label>
-			<textarea
-				id="tf-why"
-				bind:value={draft.incorrectExplanation}
-				rows="2"
-				maxlength={LIMITS.explanation}
-				aria-invalid={validated && !draft.incorrectExplanation.trim() ? true : undefined}
+{#if hasIncorrectExplanation}
+	<div class="explanation">
+		{#if openWhy.incorrect}
+			<label for="incorrect-why">
+				{incorrectLabel} <span class="muted">(optional)</span>
+			</label>
+			<textarea id="incorrect-why" bind:value={draft.incorrectExplanation} rows="2" maxlength={LIMITS.explanation}
 			></textarea>
+		{:else}
+			<button
+				type="button"
+				class="link-button"
+				onclick={() => reveal('incorrect', 'incorrect-why')}>+ {incorrectLabel}</button
+			>
 		{/if}
-		<label class="no-explanation">
-			<input type="checkbox" bind:checked={draft.noIncorrectExplanation} />
-			No explanation for the other answer
-		</label>
-	</fieldset>
-{:else if hasIncorrectExplanation}
-	<label>
-		Common mistake – why might an answer be wrong? (optional)
-		<textarea bind:value={draft.incorrectExplanation} rows="2" maxlength={LIMITS.explanation}></textarea>
-	</label>
+	</div>
 {/if}
 
 {#if errors.length}
@@ -459,29 +462,31 @@
 	/* Explanation of a wrong answer, indented under its answer row. */
 	.why {
 		margin: -0.1rem 0 0.9rem 0.9rem;
+		font-size: 0.875rem;
+	}
+
+	.why:has(textarea) {
 		padding-left: 0.75rem;
 		border-left: 2px solid var(--pico-muted-border-color);
-		font-size: 0.875rem;
 	}
 
 	.why textarea {
 		margin-bottom: 0.4rem;
 	}
 
-	.why .no-explanation {
-		margin-bottom: 0;
+	.add-why {
 		font-size: 0.875rem;
 	}
 
-	.explanation textarea {
-		margin-bottom: 0.75rem;
+	.explanation {
+		margin-bottom: 1.25rem;
+	}
+
+	.explanation label {
+		font-weight: 600;
 	}
 
 	.explanation .hint {
-		margin-top: -0.5rem;
-	}
-
-	.no-explanation {
-		font-size: 0.95rem;
+		margin: -0.5rem 0 0;
 	}
 </style>

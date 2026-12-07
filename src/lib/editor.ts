@@ -22,8 +22,8 @@ export const TYPE_HINTS: Record<QuestionType, string> = {
 	ordering: 'Put items into the correct order.'
 };
 
-/** `noExplanation`: the creator explicitly chose not to explain why this (incorrect) option is wrong. */
-export type DraftOption = { id: string; text: string; correct: boolean; explanation: string; noExplanation: boolean };
+/** `explanation`: why this option is wrong (optional; only kept on incorrect options). */
+export type DraftOption = { id: string; text: string; correct: boolean; explanation: string };
 export type DraftPair = { id: string; left: string; right: string };
 export type DraftItem = { id: string; text: string };
 
@@ -31,13 +31,10 @@ export type DraftQuestion = {
 	id: string;
 	type: QuestionType;
 	text: string;
+	/** Why the correct answer is right (optional). */
 	explanation: string;
-	/** The creator explicitly chose not to explain the correct answer. */
-	noExplanation: boolean;
-	/** Why other answers are wrong (all types except single/multiple, which explain per option). */
+	/** Why other answers are wrong (optional; all types except single/multiple, which explain per option). */
 	incorrectExplanation: string;
-	/** True/false: the creator explicitly chose not to explain why the other answer is wrong. */
-	noIncorrectExplanation: boolean;
 	options: DraftOption[]; // single, multiple
 	correct: boolean; // truefalse
 	value: string; // numeric – kept as typed text, parsed on save
@@ -47,7 +44,7 @@ export type DraftQuestion = {
 };
 
 export const newId = () => crypto.randomUUID();
-export const newOption = (): DraftOption => ({ id: newId(), text: '', correct: false, explanation: '', noExplanation: false });
+export const newOption = (): DraftOption => ({ id: newId(), text: '', correct: false, explanation: '' });
 export const newPair = (): DraftPair => ({ id: newId(), left: '', right: '' });
 export const newItem = (text = ''): DraftItem => ({ id: newId(), text });
 
@@ -65,10 +62,7 @@ export function toDraft(q?: Question): DraftQuestion {
 		type: q?.type ?? 'single',
 		text: q?.text ?? '',
 		explanation: q?.explanation ?? '',
-		// A saved question without an explanation was saved with the box ticked.
-		noExplanation: q ? !q.explanation : false,
 		incorrectExplanation: '',
-		noIncorrectExplanation: false,
 		options: [newOption(), newOption()],
 		correct: true,
 		value: '',
@@ -78,14 +72,10 @@ export function toDraft(q?: Question): DraftQuestion {
 	};
 	if (!q) return draft;
 	if (q.type === 'single' || q.type === 'multiple') {
-		// Saved incorrect options without an explanation were saved with their box ticked.
-		draft.options = q.options.map((o) => ({ ...o, explanation: o.explanation ?? '', noExplanation: !o.correct && !o.explanation }));
+		draft.options = q.options.map((o) => ({ ...o, explanation: o.explanation ?? '' }));
 	} else {
 		draft.incorrectExplanation = q.incorrectExplanation ?? '';
-		if (q.type === 'truefalse') {
-			draft.correct = q.correct;
-			draft.noIncorrectExplanation = !q.incorrectExplanation;
-		}
+		if (q.type === 'truefalse') draft.correct = q.correct;
 		if (q.type === 'numeric') {
 			draft.value = String(q.value);
 			draft.tolerance = q.tolerance === undefined ? '' : String(q.tolerance);
@@ -100,7 +90,7 @@ const optional = (value: string) => value.trim() || undefined;
 
 /** Converts a valid draft (see validateQuestion) into the stored question format. */
 export function fromDraft(d: DraftQuestion): Question {
-	const base = { id: d.id, text: d.text.trim(), explanation: d.noExplanation ? undefined : optional(d.explanation) };
+	const base = { id: d.id, text: d.text.trim(), explanation: optional(d.explanation) };
 	const incorrectExplanation = optional(d.incorrectExplanation);
 	switch (d.type) {
 		case 'single':
@@ -113,16 +103,11 @@ export function fromDraft(d: DraftQuestion): Question {
 					text: o.text.trim(),
 					correct: o.correct,
 					// The option explanation says why the option is wrong, so it only exists on incorrect options.
-					explanation: o.correct || o.noExplanation ? undefined : optional(o.explanation)
+					explanation: o.correct ? undefined : optional(o.explanation)
 				}))
 			};
 		case 'truefalse':
-			return {
-				...base,
-				type: 'truefalse',
-				correct: d.correct,
-				incorrectExplanation: d.noIncorrectExplanation ? undefined : incorrectExplanation
-			};
+			return { ...base, type: 'truefalse', correct: d.correct, incorrectExplanation };
 		case 'numeric': {
 			const tolerance = d.tolerance.trim() ? Math.abs(parseNumber(d.tolerance) ?? 0) : undefined;
 			return { ...base, type: 'numeric', value: parseNumber(d.value) ?? 0, tolerance: tolerance || undefined, incorrectExplanation };
@@ -169,18 +154,8 @@ export function validateQuestion(d: DraftQuestion): string[] {
 			const correct = d.options.filter((o) => o.correct).length;
 			if (d.type === 'single' && correct !== 1) errors.push('Mark the correct answer.');
 			if (d.type === 'multiple' && correct < 1) errors.push('Mark at least one correct answer.');
-			d.options.forEach((o, i) => {
-				if (!o.correct && !o.noExplanation && !o.explanation.trim()) {
-					errors.push(`Explain why answer ${i + 1} is wrong, or tick “No explanation for this answer”.`);
-				}
-			});
 			break;
 		}
-		case 'truefalse':
-			if (!d.noIncorrectExplanation && !d.incorrectExplanation.trim()) {
-				errors.push('Explain why the other answer is wrong, or tick “No explanation for the other answer”.');
-			}
-			break;
 		case 'numeric':
 			if (!d.value.trim()) errors.push('Enter the correct answer.');
 			else if (parseNumber(d.value) === null) errors.push('The correct answer must be a number, e.g. 42 or 3.14.');
@@ -206,9 +181,7 @@ export function validateQuestion(d: DraftQuestion): string[] {
 			break;
 	}
 
-	if (!d.noExplanation && !d.explanation.trim()) {
-		errors.push('Explain the correct answer, or tick “No explanation for this question”.');
-	}
+	// Explanations are optional (F2): the editor encourages them but never blocks saving without them.
 	return errors;
 }
 

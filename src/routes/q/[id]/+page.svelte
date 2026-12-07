@@ -1,8 +1,10 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import Breadcrumbs from '#lib/components/Breadcrumbs.svelte';
 	import { formatQuizCode } from '#lib/quizCode.js';
+	import { copyText, shareUrl } from '#lib/share.js';
 	import { favourites, myQuizzes, sharedQuizzes, takenQuizzes } from '#lib/storage.js';
 	import type { MyQuiz, TakenQuiz } from '#lib/types.js';
 
@@ -37,17 +39,21 @@
 		isFavourite = !isFavourite;
 	}
 
-	const shareUrl = $derived(`${page.url.origin}/q/${quiz.id}`);
+	const link = $derived(shareUrl(page.url.origin, quiz.id));
 	let status = $state('');
+	/** Shown only if copying failed, so the user can copy the link by hand. */
+	let showLink = $state(false);
 	let shareInput = $state<HTMLInputElement>();
 
-	async function copyShareLink() {
-		try {
-			await navigator.clipboard.writeText(shareUrl);
-			status = 'Share link copied.';
-		} catch {
+	async function share() {
+		if (await copyText(link)) {
+			showLink = false;
+			status = 'Share link copied. Paste it anywhere to share the quiz.';
+		} else {
+			showLink = true;
+			await tick();
 			shareInput?.select();
-			status = "Couldn't copy automatically. The link is selected, press Ctrl+C to copy it.";
+			status = "Couldn't copy automatically. The link below is selected, press Ctrl+C to copy it.";
 		}
 	}
 
@@ -111,6 +117,12 @@
 	<a href="/q/{quiz.id}/play" role="button" class="full-width">Take quiz</a>
 
 	<div class="secondary-actions">
+		<button type="button" class="outline" onclick={share}>
+			<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"
+				><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7M16 6l-4-4-4 4M12 2v13" /></svg
+			>
+			Share
+		</button>
 		<button type="button" class="secondary outline" aria-pressed={isFavourite} onclick={toggleFavourite}>
 			<span aria-hidden="true">{isFavourite ? '★' : '☆'}</span>
 			{isFavourite ? 'In favourites' : 'Add to favourites'}
@@ -123,13 +135,11 @@
 	</div>
 </article>
 
-<section class="share" aria-labelledby="share-heading">
-	<h2 id="share-heading">Share this quiz</h2>
+<p class="status" role="status">{status}</p>
+{#if showLink}
 	<label for="share-link">Share link</label>
-	<input id="share-link" type="text" readonly value={shareUrl} bind:this={shareInput} />
-	<button type="button" class="outline full-width" onclick={copyShareLink}>Copy share link</button>
-	<p class="status" role="status">{status}</p>
-</section>
+	<input id="share-link" type="text" readonly value={link} bind:this={shareInput} />
+{/if}
 
 <style>
 	.detail header {
@@ -186,8 +196,16 @@
 		margin: 0;
 	}
 
-	.share h2 {
-		font-size: 1.15rem;
+	.secondary-actions svg {
+		width: 1.1rem;
+		height: 1.1rem;
+		margin-right: 0.3rem;
+		vertical-align: -0.15rem;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 2;
+		stroke-linecap: round;
+		stroke-linejoin: round;
 	}
 
 	.status {

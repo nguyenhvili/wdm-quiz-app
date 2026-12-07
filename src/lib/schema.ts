@@ -94,16 +94,18 @@ export const quizInputSchema = z
 			ctx.addIssue({ code: 'custom', path: ['questions'], message: 'Question ids must be unique' });
 	});
 
+/** Catalogue filters from the URL. Lenient: a bad value in a hand-edited URL falls back to its default. */
 export const catalogueQuerySchema = z.object({
-	q: z.string().trim().max(LIMITS.title).default(''),
+	q: z.string().trim().max(LIMITS.title).catch(''),
 	tags: z
 		.string()
 		.default('')
 		.transform((s) => [...new Set(s.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean))])
-		.pipe(z.array(z.string().max(LIMITS.tag)).max(LIMITS.tags)),
-	length: z.enum(['short', 'medium', 'long']).optional(),
-	sort: z.enum(['newest', 'popular', 'questions', 'title']).default('newest'),
-	page: z.coerce.number().int().min(1).default(1)
+		.pipe(z.array(z.string().max(LIMITS.tag)).max(LIMITS.tags))
+		.catch([]),
+	length: z.enum(['short', 'medium', 'long']).optional().catch(undefined),
+	sort: z.enum(['newest', 'popular', 'questions', 'title']).default('newest').catch('newest'),
+	page: z.coerce.number().int().min(1).default(1).catch(1)
 });
 
 export type CatalogueQuery = z.infer<typeof catalogueQuerySchema>;
