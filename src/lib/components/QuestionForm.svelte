@@ -1,21 +1,57 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
 	import { LIMITS } from '#lib/limits.js';
+	import ConfirmDialog from './ConfirmDialog.svelte';
 	import {
+		changeType,
 		newItem,
 		newOption,
 		newPair,
 		parseNumber,
+		QUESTION_TYPES,
+		TYPE_HINTS,
 		TYPE_LABELS,
+		typeChangeLoss,
 		validateQuestion,
 		type DraftQuestion
 	} from '#lib/editor.js';
+	import type { QuestionType } from '#lib/types.js';
 
-	let {
-		draft = $bindable(),
-		onsave,
-		onchangetype
-	}: { draft: DraftQuestion; onsave: () => void; onchangetype: () => void } = $props();
+	let { draft = $bindable(), onsave }: { draft: DraftQuestion; onsave: () => void } = $props();
+
+	// ---- Question type
+	// Switching is immediate, unless it would leave out something already typed: then it asks first.
+	let pendingType = $state<QuestionType | null>(null);
+	let pendingLoss = $state('');
+	let confirmType = $state(false);
+
+	function requestType(type: QuestionType, input: HTMLInputElement) {
+		const loss = typeChangeLoss(draft, type);
+		if (!loss) {
+			changeType(draft, type);
+			return;
+		}
+		// Keep the current type selected until the change is confirmed.
+		input.checked = false;
+		const current = document.getElementById(`type-${draft.type}`) as HTMLInputElement | null;
+		if (current) current.checked = true;
+		pendingType = type;
+		pendingLoss = loss;
+		confirmType = true;
+	}
+
+	function applyPendingType() {
+		if (pendingType) changeType(draft, pendingType);
+		pendingType = null;
+	}
+
+	// Cancelled (Cancel or Escape): put focus back on the type that stays selected.
+	$effect(() => {
+		if (!confirmType && pendingType) {
+			pendingType = null;
+			tick().then(() => document.getElementById(`type-${draft.type}`)?.focus());
+		}
+	});
 
 	// Validation errors update live once shown, so fixed problems disappear from the list.
 	let validated = $state(false);
@@ -27,14 +63,26 @@
 		document.getElementById(id)?.focus();
 	};
 
+	/** Moves a row up or down and keeps focus on its arrow (or the other arrow at the ends of the list). */
+	async function moveRow<T extends { id: string }>(list: T[], i: number, by: -1 | 1, prefix: string) {
+		[list[i], list[i + by]] = [list[i + by], list[i]];
+		await tick();
+		const id = list[i + by].id;
+		const button = document.getElementById(`${prefix}-${by < 0 ? 'up' : 'down'}-${id}`) as HTMLButtonElement | null;
+		(button && !button.disabled ? button : document.getElementById(`${prefix}-${by < 0 ? 'down' : 'up'}-${id}`))?.focus();
+	}
+
 	// ---- Single / multiple choice
 	function addAnswer() {
 		const option = newOption();
 		draft.options.push(option);
 		focusLater(`answer-${option.id}`);
 	}
-	function markCorrect(i: number) {
-		draft.options.forEach((o, j) => (o.correct = j === i));
+	/** Single choice: marking an answer unmarks the others. Multiple choice: any number can be correct. */
+	function toggleCorrect(i: number) {
+		const option = draft.options[i];
+		if (draft.type === 'single' && !option.correct) draft.options.forEach((o, j) => (o.correct = j === i));
+		else option.correct = !option.correct;
 	}
 
 	// ---- Matching
@@ -50,15 +98,7 @@
 		draft.items.push(item);
 		focusLater(`item-${item.id}`);
 	}
-	async function moveItem(i: number, by: -1 | 1) {
-		const list = draft.items;
-		[list[i], list[i + by]] = [list[i + by], list[i]];
-		// Keep focus on the moved item (or its other arrow at the ends of the list).
-		await tick();
-		const id = list[i + by].id;
-		const button = document.getElementById(`item-${by < 0 ? 'up' : 'down'}-${id}`) as HTMLButtonElement | null;
-		(button && !button.disabled ? button : document.getElementById(`item-${by < 0 ? 'down' : 'up'}-${id}`))?.focus();
-	}
+	const moveItem = (i: number, by: -1 | 1) => moveRow(draft.items, i, by, 'item');
 
 	async function save() {
 		validated = true;
@@ -100,10 +140,26 @@
 	}
 </script>
 
-<div class="type-row">
-	<span class="chip">{TYPE_LABELS[draft.type]}</span>
-	<button type="button" class="link-button" onclick={onchangetype}>Change type</button>
-</div>
+<fieldset class="type-switch">
+	<legend>Question type</legend>
+	<div class="type-options">
+		{#each QUESTION_TYPES as type (type)}
+			<label class="type-option" class:selected={draft.type === type}>
+				<input
+					type="radio"
+					id="type-{type}"
+					name="question-type"
+					value={type}
+					checked={draft.type === type}
+					aria-describedby={draft.type === type ? 'type-hint' : undefined}
+					onchange={(e) => requestType(type, e.currentTarget)}
+				/>
+				{TYPE_LABELS[type]}
+			</label>
+		{/each}
+	</div>
+	<p id="type-hint" class="type-hint">{TYPE_HINTS[draft.type]}</p>
+</fieldset>
 
 <label>
 	{draft.type === 'truefalse' ? 'Statement' : 'Question'}
@@ -208,39 +264,65 @@
 		{/if}
 	</fieldset>
 {:else}
-	<fieldset class="answers">
-		<legend>
-			<span>Answers</span>
-			<small>{draft.type === 'single' ? 'Select the correct one' : 'Select all correct answers'}</small>
-		</legend>
+	<fieldset class="answers" aria-describedby="answers-hint">
+		<legend>Answers</legend>
+		<p id="answers-hint" class="answers-hint">
+			{draft.type === 'single'
+				? 'Add the correct answer and some wrong options, then mark the correct one.'
+				: 'Add one or more correct answers and some wrong options, then mark every correct one.'}
+		</p>
 		{#each draft.options as option, i (option.id)}
+			{@const empty = validated && !option.text.trim()}
 			<div class="answer" class:correct={option.correct}>
-				{#if draft.type === 'single'}
-					<input
-						id="correct-{option.id}"
-						type="radio"
-						name="single-correct"
-						checked={option.correct}
-						onchange={() => markCorrect(i)}
-					/>
-				{:else}
-					<input id="correct-{option.id}" type="checkbox" bind:checked={option.correct} />
-				{/if}
-				<label for="correct-{option.id}" class="visually-hidden">Answer {i + 1} is correct</label>
 				<label for="answer-{option.id}" class="visually-hidden">Answer {i + 1}</label>
 				<input
 					id="answer-{option.id}"
+					class="answer-text"
 					type="text"
 					bind:value={option.text}
 					maxlength={LIMITS.text}
-					placeholder="Answer {i + 1}"
+					placeholder="Type an option…"
+					aria-invalid={empty ? 'true' : undefined}
+					aria-describedby={empty ? `answer-error-${option.id}` : undefined}
 				/>
-				<button
-					type="button"
-					class="remove secondary outline"
-					aria-label="Remove answer {i + 1}"
-					onclick={() => draft.options.splice(i, 1)}>×</button
-				>
+				{#if empty}
+					<small id="answer-error-{option.id}" class="field-error">Type an option or remove this answer.</small>
+				{/if}
+				<div class="answer-tools">
+					<button
+						type="button"
+						class="correct-toggle"
+						aria-pressed={option.correct}
+						onclick={() => toggleCorrect(i)}
+					>
+						{#if option.correct}<span class="check" aria-hidden="true">✓</span>Correct{:else}Mark as correct{/if}<span
+							class="visually-hidden"> (answer {i + 1})</span
+						>
+					</button>
+					<span class="spacer"></span>
+					<button
+						type="button"
+						id="answer-up-{option.id}"
+						class="move secondary outline"
+						aria-label="Move answer {i + 1} up"
+						disabled={i === 0}
+						onclick={() => moveRow(draft.options, i, -1, 'answer')}>↑</button
+					>
+					<button
+						type="button"
+						id="answer-down-{option.id}"
+						class="move secondary outline"
+						aria-label="Move answer {i + 1} down"
+						disabled={i === draft.options.length - 1}
+						onclick={() => moveRow(draft.options, i, 1, 'answer')}>↓</button
+					>
+					<button
+						type="button"
+						class="remove secondary outline"
+						aria-label="Remove answer {i + 1}"
+						onclick={() => draft.options.splice(i, 1)}>×</button
+					>
+				</div>
 			</div>
 			<!-- "Why is it wrong?" only makes sense once the correct answer is marked, and stays folded until asked for. -->
 			{#if !option.correct && hasCorrect}
@@ -309,19 +391,64 @@
 
 <button type="button" class="full-width" onclick={save}>Save question</button>
 
+<ConfirmDialog
+	bind:open={confirmType}
+	title="Change to {pendingType ? TYPE_LABELS[pendingType] : ''}?"
+	message={pendingLoss}
+	confirmLabel="Change type"
+	onconfirm={applyPendingType}
+/>
+
 <style>
-	.type-row {
+	/* Question type: a visible group of radio buttons, 2 columns on phones, 3 on wider screens. */
+	.type-options {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 0.5rem;
+	}
+
+	@media (min-width: 576px) {
+		.type-options {
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+		}
+	}
+
+	label.type-option {
 		display: flex;
-		justify-content: space-between;
 		align-items: center;
-		margin-bottom: 1rem;
+		gap: 0.5rem;
+		width: 100%;
+		min-height: 2.75rem;
+		margin: 0;
+		padding: 0.4rem 0.7rem;
+		border: 1px solid var(--pico-form-element-border-color);
+		border-radius: var(--pico-border-radius);
+		font-size: 0.95rem;
+		line-height: 1.2;
+		cursor: pointer;
+	}
+
+	label.type-option.selected {
+		border: 2px solid var(--pico-primary);
+		background: var(--ql-selected-bg);
+		font-weight: 600;
+	}
+
+	.type-option input {
+		flex: none;
+		margin: 0;
+	}
+
+	.type-hint {
+		margin: 0.5rem 0 0;
+		color: var(--pico-muted-color);
+		font-size: 0.875rem;
 	}
 
 	legend {
 		font-weight: 600;
 	}
 
-	.answers legend,
 	.rows legend {
 		display: flex;
 		flex-wrap: wrap;
@@ -353,8 +480,7 @@
 		}
 	}
 
-	/* Rows of answers, pairs and items: one bordered line with inline controls. */
-	.answer,
+	/* Rows of pairs and items: one bordered line with inline controls. */
 	.row {
 		display: flex;
 		align-items: center;
@@ -365,18 +491,96 @@
 		border-radius: var(--pico-border-radius);
 	}
 
-	.answer.correct {
-		border: 2px solid var(--pico-primary);
-		background: var(--ql-selected-bg);
+	/* Answer options: a real text field, and below it "Correct", ↑ ↓ and ×. */
+	.answers-hint {
+		margin: 0 0 0.75rem;
+		color: var(--pico-muted-color);
+		font-size: 0.875rem;
 	}
 
-	.answer input[type='radio'],
-	.answer input[type='checkbox'] {
-		flex: none;
+	/* Fieldsets grow to their content's minimum width by default; let the answer rows shrink instead. */
+	.answers {
+		min-inline-size: 0;
+	}
+
+	.answer {
+		/* The row is grey (--ql-surface), so its inputs need a darker border than on white:
+		   #7d8699 is 3.3:1 on the light surface and lighter than the dark theme's border (WCAG 1.4.11). */
+		--pico-form-element-border-color: #7d8699;
+		display: grid;
+		gap: 0.4rem;
+		margin-bottom: 0.5rem;
+		padding: 0.5rem;
+		border: 1px solid var(--pico-form-element-border-color);
+		border-radius: var(--pico-border-radius);
+		background: var(--ql-surface);
+	}
+
+	/* Correct answers: thicker green border, and "✓ Correct" on the toggle (not colour alone). */
+	.answer.correct {
+		border: 2px solid var(--ql-success);
+		padding: calc(0.5rem - 1px);
+	}
+
+	.answer .answer-text {
 		margin: 0;
 	}
 
-	.answer input[type='text'],
+	.answer.correct .answer-text {
+		font-weight: 600;
+	}
+
+	.field-error {
+		margin: 0;
+		color: var(--ql-danger);
+		font-size: 0.875rem;
+	}
+
+	.answer-tools {
+		display: flex;
+		align-items: center;
+		gap: 0.25rem;
+	}
+
+	.spacer {
+		flex: 1;
+	}
+
+	.correct-toggle {
+		flex: 0 1 auto;
+		width: auto;
+		min-width: 0;
+		min-height: 2.75rem;
+		margin: 0;
+		padding: 0.35rem 0.6rem;
+		border: 1px solid var(--pico-form-element-border-color);
+		background: transparent;
+		color: inherit; /* Pico sets --pico-color to white inside buttons */
+		font-size: 0.9rem;
+	}
+
+	/* A fixed width on wider screens, so the row doesn't jump when "Mark as correct" becomes "✓ Correct". */
+	@media (min-width: 400px) {
+		.correct-toggle {
+			min-width: 9.5rem;
+		}
+	}
+
+	.correct-toggle .check {
+		margin-right: 0.35rem;
+	}
+
+	.correct-toggle:hover {
+		border-color: var(--ql-success);
+	}
+
+	.correct-toggle[aria-pressed='true'] {
+		border-color: var(--ql-success);
+		background: var(--ql-success);
+		color: var(--ql-on-success);
+		font-weight: 600;
+	}
+
 	.row input[type='text'] {
 		flex: 1;
 		min-width: 0;

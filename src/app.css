@@ -30,7 +30,10 @@
 	--ql-danger: #b91c1c;
 	--ql-on-danger: #ffffff;
 	--ql-success: #15803d; /* 5.0:1 on white, 4.6:1 on --ql-surface */
+	--ql-on-success: #ffffff; /* 5.0:1 on --ql-success */
 	--ql-selected-bg: #fef3c7;
+	/* Borders of inputs and answer rows: 3.1:1 on white (WCAG 1.4.11 needs 3:1; Pico's default ~1.4:1). */
+	--pico-form-element-border-color: #8a93a6;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -49,8 +52,13 @@
 		--ql-surface: #1c212c;
 		--ql-danger: #fca5a5;
 		--ql-success: #86efac;
+		--ql-on-success: var(--ql-ink); /* 12:1 on --ql-success */
 		--ql-on-danger: var(--ql-ink);
 		--ql-selected-bg: #3a2f0b;
+		/* Muted text: 5.2:1 on --ql-selected-bg, 6.3:1 on --ql-surface (was #7b8495: 3.5:1 / 4.28:1). */
+		--pico-muted-color: #9aa3b2;
+		/* Borders of inputs and answer rows: 3.3–3.7:1 on dark backgrounds (WCAG 1.4.11). */
+		--pico-form-element-border-color: #687187;
 	}
 }
 
@@ -69,8 +77,11 @@
 	--ql-surface: #1c212c;
 	--ql-danger: #fca5a5;
 	--ql-success: #86efac;
+	--ql-on-success: var(--ql-ink); /* 12:1 on --ql-success */
 	--ql-on-danger: var(--ql-ink);
 	--ql-selected-bg: #3a2f0b;
+	--pico-muted-color: #9aa3b2;
+	--pico-form-element-border-color: #687187;
 }
 
 .app-root {

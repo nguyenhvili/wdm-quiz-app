@@ -133,6 +133,34 @@ export function changeType(d: DraftQuestion, type: QuestionType): void {
 	d.type = type;
 }
 
+const CHOICE = new Set<QuestionType>(['single', 'multiple']);
+const filled = (...values: string[]) => values.some((v) => v.trim() !== '');
+
+/**
+ * What switching the question type would leave out, or null if nothing typed is affected.
+ * The draft keeps every field, so switching back restores it – but saving stores only the new type's data.
+ */
+export function typeChangeLoss(d: DraftQuestion, to: QuestionType): string | null {
+	if (to === d.type) return null;
+	if (d.type === 'multiple' && to === 'single' && d.options.filter((o) => o.correct).length > 1) {
+		return 'Single choice allows only one correct answer, so only the first one you marked will stay correct.';
+	}
+	const lost: string[] = [];
+	if (CHOICE.has(d.type) && !CHOICE.has(to) && d.options.some((o) => filled(o.text, o.explanation))) {
+		lost.push('the answer options');
+	}
+	if (d.type === 'numeric' && filled(d.value, d.tolerance)) lost.push('the correct number');
+	if (d.type === 'matching' && d.pairs.some((p) => filled(p.left, p.right))) lost.push('the pairs');
+	if (d.type === 'ordering' && d.items.some((i) => filled(i.text))) lost.push('the items');
+	if (!CHOICE.has(d.type) && CHOICE.has(to) && filled(d.incorrectExplanation)) {
+		lost.push('the explanation of wrong answers');
+	}
+	if (!lost.length) return null;
+	const what = lost.join(' and ');
+	const name = TYPE_LABELS[to].replace(' / ', '/');
+	return `${name} questions don't use ${what} you typed. If you save this question as ${name}, that part won't be saved. Until then you can switch back without losing anything.`;
+}
+
 const hasDuplicates = (values: string[]) => {
 	const filled = values.map((v) => v.trim().toLowerCase()).filter(Boolean);
 	return new Set(filled).size !== filled.length;
@@ -146,9 +174,13 @@ export function validateQuestion(d: DraftQuestion): string[] {
 	switch (d.type) {
 		case 'single':
 		case 'multiple': {
-			if (d.options.length < 2) errors.push('Add at least two answers.');
+			const needs =
+				d.type === 'single'
+					? 'A question needs at least two options – the correct answer and at least one wrong one.'
+					: 'A question needs at least two options.';
+			if (d.options.length < 2) errors.push(`Add another option. ${needs}`);
 			d.options.forEach((o, i) => {
-				if (!o.text.trim()) errors.push(`Answer ${i + 1} is empty. Fill it in or remove it.`);
+				if (!o.text.trim()) errors.push(`Answer ${i + 1} is empty. Type an option or remove it. ${needs}`);
 			});
 			if (hasDuplicates(d.options.map((o) => o.text))) errors.push('Two answers have the same text.');
 			const correct = d.options.filter((o) => o.correct).length;

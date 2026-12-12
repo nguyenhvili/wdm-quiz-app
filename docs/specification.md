@@ -92,7 +92,7 @@ We also analyse Google Forms in more detail because teachers widely use it for s
 ## **5\. Functional Requirements**
 
 **F1 Creating and editing a quiz (G4, G6)**  
- A creator can create a quiz without registration. A quiz has a title, a short description, tags and at least one question (F2). The creator can add, edit, reorder and delete questions, and the application points out anything missing (e.g. a question without a correct answer) before saving. After saving, the creator receives a private edit link; only a person with this link can edit or delete the quiz. The link is also remembered on the creator’s device and the “My quizzes” page lists all quizzes created there. Deleting a quiz requires confirmation.
+ A creator can create a quiz without registration. A quiz has a title, a short description, tags and at least one question (F2). The creator can add, edit, reorder and delete questions **and the answer options within a question**, and the application points out anything missing (e.g. a question without a correct answer) before saving. After saving, the creator receives a private edit link; only a person with this link can edit or delete the quiz. The link is also remembered on the creator’s device and the “My quizzes” page lists all quizzes created there. Deleting a quiz requires confirmation.
 
 **F2 Question types (G1, G4)**
 

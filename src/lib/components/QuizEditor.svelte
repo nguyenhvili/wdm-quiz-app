@@ -1,5 +1,5 @@
 <!--
-	Quiz editor used by /new and /q/[id]/edit. Sub-screens (tags, question, question type, share)
+	Quiz editor used by /new and /q/[id]/edit. Sub-screens (tags, question, share)
 	are shallow-routed states of the same page, so the browser back button returns to the previous screen
 	and nothing is lost before the quiz is saved.
 -->
@@ -14,13 +14,9 @@
 	import ShareQuiz from './ShareQuiz.svelte';
 	import TagPicker from './TagPicker.svelte';
 	import {
-		changeType,
 		fromDraft,
-		QUESTION_TYPES,
 		questionSummary,
 		toDraft,
-		TYPE_HINTS,
-		TYPE_LABELS,
 		validateQuiz,
 		type DraftQuestion
 	} from '#lib/editor.js';
@@ -28,7 +24,7 @@
 	import { api } from '#lib/api.js';
 	import { myQuizzes } from '#lib/storage.js';
 	import type { SystemErrorInfo } from '#lib/systemError.js';
-	import type { CreatedQuiz, QuestionType, QuizInput } from '#lib/types.js';
+	import type { CreatedQuiz, QuizInput } from '#lib/types.js';
 
 	type Props = {
 		/** Quiz to edit; omitted when creating a new one. */
@@ -45,8 +41,7 @@
 
 	let draft = $state<DraftQuestion | null>(null);
 	let draftIndex = $state<number | null>(null);
-	let pendingType = $state<QuestionType>('single');
-
+	
 	// Validation errors update live once shown, so fixed problems disappear from the list.
 	let validated = $state(false);
 	let serverError = $state('');
@@ -71,7 +66,7 @@
 
 	const requested = $derived(page.state.editorView);
 	const view = $derived.by(() => {
-		if ((requested === 'question' || requested === 'type') && !draft) return 'main';
+		if (requested === 'question' && !draft) return 'main';
 		if (requested === 'share' && !existing) return 'main';
 		return requested ?? 'main';
 	});
@@ -80,7 +75,6 @@
 		main: existing ? 'Edit quiz' : 'New quiz',
 		tags: 'Select tags',
 		question: 'New question',
-		type: 'Change question type',
 		share: 'Share quiz'
 	});
 	const heading = $derived(view === 'question' && draftIndex !== null ? 'Edit question' : headings[view]);
@@ -88,7 +82,6 @@
 	const crumbs = $derived([
 		existing ? { label: 'My quizzes', href: '/my' } : { label: 'Home', href: '/' },
 		{ label: headings.main, href: page.url.pathname + page.url.search },
-		...(view === 'type' ? [{ label: draftIndex === null ? 'New question' : 'Edit question' }] : []),
 		...(view !== 'main' ? [{ label: heading }] : [])
 	]);
 
@@ -137,17 +130,6 @@
 	function deleteQuestion() {
 		if (draftIndex !== null) quiz.questions.splice(draftIndex, 1);
 		draft = null;
-		back();
-	}
-
-	function openTypePicker() {
-		if (!draft) return;
-		pendingType = draft.type;
-		open('type');
-	}
-
-	function applyType() {
-		if (draft) changeType(draft, pendingType);
 		back();
 	}
 
@@ -268,34 +250,7 @@
 {#if view === 'tags'}
 	<TagPicker bind:tags={quiz.tags} ondone={back} />
 {:else if view === 'question' && draft}
-	<QuestionForm bind:draft onsave={saveQuestion} onchangetype={openTypePicker} />
-{:else if view === 'type' && draft}
-	<p class="muted">Choose how people answer this question.</p>
-	<fieldset>
-		<legend>Question type</legend>
-		<ul class="choice-list">
-			{#each QUESTION_TYPES as type (type)}
-				<li>
-					<label class="choice" class:selected={pendingType === type}>
-						<input
-							type="radio"
-							name="question-type"
-							value={type}
-							bind:group={pendingType}
-							aria-labelledby="type-name-{type}"
-							aria-describedby="type-hint-{type}"
-						/>
-						<span>
-							<span id="type-name-{type}">{TYPE_LABELS[type]}</span>
-							<small id="type-hint-{type}" class="type-hint">{TYPE_HINTS[type]}</small>
-						</span>
-					</label>
-				</li>
-			{/each}
-		</ul>
-	</fieldset>
-	<p class="muted">Current type: {TYPE_LABELS[draft.type]}</p>
-	<button type="button" class="full-width" onclick={applyType}>Done</button>
+	<QuestionForm bind:draft onsave={saveQuestion} />
 {:else if view === 'share' && existing}
 	<ShareQuiz id={existing.id} title={quiz.title} editToken={existing.editToken} />
 {:else}
@@ -471,7 +426,6 @@
 <SystemErrorDialog bind:error={systemError} action={systemAction} />
 
 <style>
-	.type-hint,
 	.choice-hint {
 		display: block;
 		font-weight: 400;
